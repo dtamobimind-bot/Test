@@ -19,8 +19,8 @@ GO
          ('pasted', 'manual', 'auto_suggested')
 
     Notes:
-    - API_Logs.PinMethod is BIGINT, but the source holds text, so it is stored
-      as a code: 1 = pasted, 2 = manual, 3 = auto_suggested.
+    - API_Logs.PinMethod must be VARCHAR (e.g. VARCHAR(20)); the text value is
+      stored as it is.
     - [Empty] is NULL, as in the query.
     - DTA_AI_QUEUE has no key column, so rows are flagged and captured in one
       statement: UPDATE ... SET Processed = 1 OUTPUT ... INTO #Batch.
@@ -116,11 +116,7 @@ BEGIN
                 SELECT
                     A.REQUEST_ID, A.CREATED_DATE, A.MSISDN, A.IP, A.SDP_API_ID, A.SDPErrorCode,
                     B.PIN_SENT, B.InvalidPin, NULL, B.WrongLen, B.SameAsSC,
-                    CASE C.PinMethod
-                        WHEN 'pasted'         THEN 1
-                        WHEN 'manual'         THEN 2
-                        WHEN 'auto_suggested' THEN 3
-                    END,
+                    C.PinMethod,
                     0,                          -- Logs_Pocessed
                     0                           -- Clicks_Pocessed
                 FROM A
