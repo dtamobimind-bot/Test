@@ -5,20 +5,22 @@ GO
     dbo.usp_Fill_API_Logs
 
     Moves unprocessed rows (Processed = 0) from dta_ai.dbo.DTA_AI_QUEUE into
-    dbo.API_Logs, then sets Processed = 1 on every row it picked up.
+    dbo.API_Logs, and sets Processed = 1 on every row it picked up.
 
+    - DTA_AI_QUEUE has no key column, so the rows are flagged and captured in
+      one statement: UPDATE ... SET Processed = 1 OUTPUT inserted.* INTO #Batch.
+      Exactly the rows that were flagged are the rows that get loaded.
     - Duplicates inside a batch are collapsed the same way as the source query:
       ROW_NUMBER() OVER (PARTITION BY REQUEST_ID, CREATED_DATE, SDP_API_ID
                          ORDER BY CREATED_DATE DESC) = 1
-      (ID DESC is added as a tie-breaker so the result is deterministic).
-    - Every row in the batch is marked Processed = 1, including the duplicates
-      that were not inserted, so they are not picked up again.
-    - The insert and the update run in one transaction: either both happen or
+      Duplicates that are not inserted are still flagged, so they are not
+      picked up again.
+    - Flagging and inserting run in one transaction: either both happen or
       neither does.
-    - New API_Logs rows get Logs_Pocessed = 0 and Clicks_Processed = 0, ready for
-      the jobs that read API_Logs later.
     - Rows are locked with UPDLOCK/READPAST, so two runs at the same time
       never take the same rows.
+    - New API_Logs rows get Logs_Pocessed = 0 and Clicks_Processed = 0, ready for
+      the jobs that read API_Logs later.
 
     Usage:
         EXEC dbo.usp_Fill_API_Logs;                    -- everything pending, 50,000 per batch
@@ -31,12 +33,18 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Picked   INT = 1,
-            @Inserted INT = 0,
+    DECLARE @Picked        INT = 1,
+            @Inserted      INT = 0,
             @TotalPicked   INT = 0,
             @TotalInserted INT = 0;
 
-    CREATE TABLE #Batch (ID BIGINT NOT NULL PRIMARY KEY);
+    /* Empty copy of the queue columns we need, with the same data types */
+    SELECT TOP (0)
+        CREATED_DATE, REQUEST_ID, IP, MSISDN, SDP_API_ID, CH_ID_FK, PIN, HEID,
+        MERCHANT_ID, TRACKER, RESPONSE, CGID, SourceID, LanguageID, CampaignID,
+        AdGroupID, CreativeID, Placement, DeviceID, PhysicalLocation, SDPErrorCode
+    INTO #Batch
+    FROM dta_ai.dbo.DTA_AI_QUEUE;
 
     WHILE @Picked > 0
     BEGIN
@@ -45,12 +53,18 @@ BEGIN
 
             TRUNCATE TABLE #Batch;
 
-            /* 1. Take a fixed set of unprocessed rows and lock them */
-            INSERT INTO #Batch (ID)
-            SELECT TOP (@BatchSize) Q.ID
-            FROM dta_ai.dbo.DTA_AI_QUEUE Q WITH (UPDLOCK, READPAST, ROWLOCK)
-            WHERE Q.Processed = 0
-            ORDER BY Q.ID;
+            /* 1. Flag a batch of unprocessed rows and capture them */
+            UPDATE TOP (@BatchSize) Q
+            SET    Q.Processed = 1
+            OUTPUT inserted.CREATED_DATE, inserted.REQUEST_ID, inserted.IP, inserted.MSISDN,
+                   inserted.SDP_API_ID, inserted.CH_ID_FK, inserted.PIN, inserted.HEID,
+                   inserted.MERCHANT_ID, inserted.TRACKER, inserted.RESPONSE, inserted.CGID,
+                   inserted.SourceID, inserted.LanguageID, inserted.CampaignID,
+                   inserted.AdGroupID, inserted.CreativeID, inserted.Placement,
+                   inserted.DeviceID, inserted.PhysicalLocation, inserted.SDPErrorCode
+            INTO   #Batch
+            FROM   dta_ai.dbo.DTA_AI_QUEUE Q WITH (UPDLOCK, READPAST, ROWLOCK)
+            WHERE  Q.Processed = 0;
 
             SET @Picked = @@ROWCOUNT;
 
@@ -59,11 +73,10 @@ BEGIN
                 /* 2. Insert the de-duplicated rows into API_Logs */
                 ;WITH A AS
                 (
-                    SELECT  L.*,
-                            ROW_NUMBER() OVER (PARTITION BY L.REQUEST_ID, L.CREATED_DATE, L.SDP_API_ID
-                                               ORDER BY L.CREATED_DATE DESC, L.ID DESC) AS RN
-                    FROM dta_ai.dbo.DTA_AI_QUEUE L
-                    INNER JOIN #Batch B ON B.ID = L.ID
+                    SELECT  B.*,
+                            ROW_NUMBER() OVER (PARTITION BY B.REQUEST_ID, B.CREATED_DATE, B.SDP_API_ID
+                                               ORDER BY B.CREATED_DATE DESC) AS RN
+                    FROM #Batch B
                 )
                 INSERT INTO dbo.API_Logs
                 (
@@ -83,12 +96,6 @@ BEGIN
                 WHERE A.RN = 1;
 
                 SET @Inserted = @@ROWCOUNT;
-
-                /* 3. Mark the whole batch as processed */
-                UPDATE Q
-                SET    Q.Processed = 1
-                FROM   dta_ai.dbo.DTA_AI_QUEUE Q
-                INNER JOIN #Batch B ON B.ID = Q.ID;
 
                 SET @TotalPicked   += @Picked;
                 SET @TotalInserted += @Inserted;
