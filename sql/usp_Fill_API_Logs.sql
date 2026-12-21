@@ -27,7 +27,6 @@ GO
     - Flagging and inserting run in one transaction: either both happen or
       neither does. UPDLOCK/READPAST keeps two runs from taking the same rows.
     - New API_Logs rows get Logs_Pocessed = 0 and Clicks_Pocessed = 0.
-
     - Only rows older than @MinAgeMinutes (default 5) are taken, measured on
       CREATED_DATE against the time the procedure starts. Newer rows wait for
       the next run.
