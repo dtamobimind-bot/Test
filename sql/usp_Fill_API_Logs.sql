@@ -14,8 +14,8 @@ GO
     - Every row in the batch is marked Logs_Pocessed = 1, including the duplicates
       that were not inserted, so they are not picked up again.
     - The insert and the update run in one transaction: either both happen or
-    - Clicks_Processed is not read or changed here; it is left for the clicks job.
       neither does.
+    - Clicks_Processed is not read or changed here; it is left for the clicks job.
     - Rows are locked with UPDLOCK/READPAST, so two runs at the same time
       never take the same rows.
 
