@@ -28,7 +28,7 @@ GO
       neither does. UPDLOCK/READPAST keeps two runs from taking the same rows.
     - New API_Logs rows get Logs_Pocessed = 0 and Clicks_Pocessed = 0.
     - Only rows older than @MinAgeMinutes (default 5) are taken, measured on
-      CREATED_DATE against the time the procedure starts. Newer rows wait for
+      CREATED_DATE (UTC) against the UTC time the procedure starts. Newer rows wait for
       the next run.
 
     Usage:
@@ -47,7 +47,7 @@ BEGIN
             @Inserted      INT = 0,
             @TotalPicked   INT = 0,
             @TotalInserted INT = 0,
-            @Cutoff        DATETIME = DATEADD(MINUTE, -@MinAgeMinutes, GETDATE());
+            @Cutoff        DATETIME = DATEADD(MINUTE, -@MinAgeMinutes, GETUTCDATE())  -- CREATED_DATE is in UTC;
 
     /* Empty copy of the queue columns used by part A, with the same data types */
     SELECT TOP (0) REQUEST_ID, CREATED_DATE, MSISDN, IP, SDP_API_ID, SDPErrorCode
