@@ -47,7 +47,7 @@ BEGIN
             @Inserted      INT = 0,
             @TotalPicked   INT = 0,
             @TotalInserted INT = 0,
-            @Cutoff        DATETIME = DATEADD(MINUTE, -@MinAgeMinutes, GETUTCDATE())  -- CREATED_DATE is in UTC;
+            @Cutoff        DATETIME = DATEADD(MINUTE, -@MinAgeMinutes, GETUTCDATE());  -- CREATED_DATE is in UTC
 
     /* Empty copy of the queue columns used by part A, with the same data types */
     SELECT TOP (0) REQUEST_ID, CREATED_DATE, MSISDN, IP, SDP_API_ID, SDPErrorCode
