@@ -28,12 +28,17 @@ GO
       neither does. UPDLOCK/READPAST keeps two runs from taking the same rows.
     - New API_Logs rows get Logs_Pocessed = 0 and Clicks_Pocessed = 0.
 
+    - Only rows older than @MinAgeMinutes (default 5) are taken, measured on
+      CREATED_DATE against the time the procedure starts. Newer rows wait for
+      the next run.
+
     Usage:
-        EXEC dbo.usp_Fill_API_Logs;                    -- everything pending, 50,000 per batch
-        EXEC dbo.usp_Fill_API_Logs @BatchSize = 10000;
+        EXEC dbo.usp_Fill_API_Logs;                    -- rows older than 5 min, 50,000 per batch
+        EXEC dbo.usp_Fill_API_Logs @BatchSize = 10000, @MinAgeMinutes = 10;
 */
 CREATE OR ALTER PROCEDURE dbo.usp_Fill_API_Logs
-    @BatchSize INT = 50000
+    @BatchSize     INT = 50000,
+    @MinAgeMinutes INT = 5
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -42,7 +47,8 @@ BEGIN
     DECLARE @Picked        INT = 1,
             @Inserted      INT = 0,
             @TotalPicked   INT = 0,
-            @TotalInserted INT = 0;
+            @TotalInserted INT = 0,
+            @Cutoff        DATETIME = DATEADD(MINUTE, -@MinAgeMinutes, GETDATE());
 
     /* Empty copy of the queue columns used by part A, with the same data types */
     SELECT TOP (0) REQUEST_ID, CREATED_DATE, MSISDN, IP, SDP_API_ID, SDPErrorCode
@@ -63,7 +69,8 @@ BEGIN
                    inserted.IP, inserted.SDP_API_ID, inserted.SDPErrorCode
             INTO   #Batch
             FROM   dta_ai.dbo.DTA_AI_QUEUE Q WITH (UPDLOCK, READPAST, ROWLOCK)
-            WHERE  Q.Processed = 0;
+            WHERE  Q.Processed = 0
+              AND  Q.CREATED_DATE <= @Cutoff;
 
             SET @Picked = @@ROWCOUNT;
 
